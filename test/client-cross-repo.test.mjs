@@ -314,7 +314,7 @@ test('a stale completion does not clear the new repository’s busy state', asyn
   assert.equal(controller.store.get().busy, null)
 })
 
-test('a stale completion after switching away and back does not clear a new operation', async () => {
+test('a reply that lands after returning to repo A fills A’s form and keeps another operation busy', async () => {
   const { controller, resolve } = await loadController()
   seedRepoA(controller)
 
@@ -327,12 +327,85 @@ test('a stale completion after switching away and back does not clear a new oper
   const fetchPending = controller.fetch()
   assert.equal(controller.store.get().busy, 'fetch')
 
-  resolve('aiCommit', { subject: 'leak', body: '', model: 'fake/cheap', fallback: false, warning: '' })
+  resolve('aiCommit', { subject: 'back in A', body: 'why', model: 'fake/cheap', fallback: false, warning: '' })
   await aiPending
   assert.equal(controller.store.get().busy, 'fetch')
-  assert.equal(controller.store.get().subject, '')
+  assert.equal(controller.store.get().subject, 'back in A')
+  assert.equal(controller.store.get().aiGenerating, false)
 
   resolve('fetch', { output: '', at: 1 })
   await fetchPending
   assert.equal(controller.store.get().busy, null)
+})
+
+test('a message generated while the panel is on repo B is kept for repo A', async () => {
+  const { controller, resolve } = await loadController()
+  seedRepoA(controller)
+
+  const pending = controller.generateMessage()
+  controller.attach('/repo-b', 'session-2')
+  assert.equal(controller.store.get().cwd, '/repo-b')
+  assert.equal(controller.store.get().aiGenerating, false)
+
+  resolve('aiCommit', { subject: 'feat: for A', body: 'A body', model: 'fake/cheap', fallback: false, warning: '' })
+  await pending
+  assert.equal(controller.store.get().subject, '')
+  assert.equal(controller.store.get().body, '')
+
+  controller.attach('/repo-a', 'session-1')
+  const back = controller.store.get()
+  assert.equal(back.cwd, '/repo-a')
+  assert.equal(back.subject, 'feat: for A')
+  assert.equal(back.body, 'A body')
+  assert.equal(back.aiModel, 'fake/cheap')
+  assert.equal(back.aiGenerating, false)
+})
+
+test('the form keeps showing progress when the panel leaves and returns mid-run', async () => {
+  const { controller, resolve } = await loadController()
+  seedRepoA(controller)
+
+  const pending = controller.generateMessage()
+  controller.attach('/repo-b', 'session-2')
+  controller.attach('/repo-a', 'session-1')
+  assert.equal(controller.store.get().aiGenerating, true)
+
+  resolve('aiCommit', { subject: 'late', body: '', model: 'fake/cheap', fallback: false, warning: '' })
+  await pending
+  assert.equal(controller.store.get().aiGenerating, false)
+  assert.equal(controller.store.get().subject, 'late')
+})
+
+test('a commit waits for a message that is still generating', async () => {
+  const { controller, resolve } = await loadController()
+  seedRepoA(controller)
+  controller.setSubject('typed by hand')
+
+  const pending = controller.generateMessage()
+  await controller.commit()
+  assert.equal(controller.store.get().subject, 'typed by hand')
+
+  resolve('aiCommit', { subject: 'from the model', body: '', model: 'fake/cheap', fallback: false, warning: '' })
+  await pending
+  assert.equal(controller.store.get().subject, 'from the model')
+  assert.equal(controller.store.get().aiGenerating, false)
+})
+
+test('typed commit drafts survive switching repositories and sessions', async () => {
+  const { controller } = await loadController()
+  seedRepoA(controller)
+  controller.setSubject('hand-written subject')
+  controller.setBody('hand-written body')
+  controller.setAiHint('focus on the parser')
+
+  controller.attach('/repo-b', 'session-2')
+  assert.equal(controller.store.get().subject, '')
+
+  controller.attach('/repo-a', 'session-1')
+  assert.equal(controller.store.get().subject, 'hand-written subject')
+  assert.equal(controller.store.get().body, 'hand-written body')
+  assert.equal(controller.store.get().aiHint, 'focus on the parser')
+
+  controller.attach('/repo-a', 'session-3')
+  assert.equal(controller.store.get().subject, '')
 })

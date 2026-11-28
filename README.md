@@ -132,7 +132,7 @@ Refresh the page after installing. There are three entry points:
 2. The **Git branch icon** in the session header toolbar;
 3. The right sidebar's **+ → Start → "WDX Git"**.
 
-> After updating Host code (`index.js` / `src/`), reopen DSH so the Host reloads; refreshing the page only updates the client.
+> After updating Host code (`index.js` / `src/`), toggle WDX Git off and on in **Plugins** (or save any plugin setting): a live profile reloads the Host code through HMR, so no DSH restart is needed. Refreshing the page only updates the client.
 
 ## Getting started
 

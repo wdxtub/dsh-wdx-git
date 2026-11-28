@@ -156,7 +156,8 @@ dsh plugin --profile desktop add ./dsh-wdx-git
 2. 会话头部工具栏的 **Git 分支图标**；
 3. 右栏的 **+ → 开始** →「WDX Git」。
 
-> 更新了 Host 代码（`index.js` / `src/`）后，重开一次 DSH 让 Host 重新加载；
+> 更新了 Host 代码（`index.js` / `src/`）后，在**插件**页把 WDX Git 关掉再启用（或保存
+> 任意插件设置）即可：live profile 会通过 HMR 重载 Host 代码，不需要重开 DSH。
 > 只刷新页面只会更新客户端。
 
 ## 上手
