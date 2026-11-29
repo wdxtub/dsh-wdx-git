@@ -39,7 +39,7 @@
 
 ```bash
 npm run release -- --check   # 预检：工作区、版本、测试、打包、登录
-npm run release              # 登录（如需要）→ 浏览器验证 → 发布 → 等 registry 同步
+npm run release              # 登录（如需要）→ 浏览器验证 → 发布 → 自动打 tag → 等 registry 同步
 ```
 
 `npm run release` 会：
@@ -50,9 +50,11 @@ npm run release              # 登录（如需要）→ 浏览器验证 → 发�
 4. 用 PTY 跑 `npm publish`；看到 `Press ENTER` 自动回车并打印认证 URL，
    等待用户在浏览器完成 2FA/Passkey，然后自动继续；
 5. 认证类失败（401 / E401 / EOTP）自动重新登录并重试一次；
-6. 轮询 registry 直到该版本和 `dist-tags.latest` 都能查到，再打印 tarball。
+6. 收到发布成功回执后，自动打 annotated tag `v<版本>` 指向当前 HEAD
+   （tag 已存在就跳过；HEAD 的版本和发布版本不一致也跳过并告警）；
+7. 轮询 registry 直到该版本和 `dist-tags.latest` 都能查到，再打印 tarball。
 
-脚本不 commit、不 tag、不 push；这些仍由你确认后执行。
+脚本不 commit、不 push；tag 自动打，远端推送仍由你确认后执行。
 
 关键点：
 
@@ -101,9 +103,10 @@ tar -xOf /tmp/dsh-wdx-git.tgz package/package.json | node -e "let s='';process.s
 git status
 git add .
 git commit -m "chore(release): vX.Y.Z"
-git tag -a vX.Y.Z -m "vX.Y.Z"
 ```
 
+- tag 由 `npm run release` 在发布成功后自动打（`git tag -a vX.Y.Z -m "vX.Y.Z"`），
+  指向发布时的 HEAD；已存在就跳过，需要补打就手动执行同一条命令。
 - tag 必须指向包含该版本代码的 commit。
 - 是否 `git push origin main --tags` 由用户明确决定；不要默认推送。
 - 下一次版本用 `npm version patch -m "chore: release v%s"`（先提交 CHANGELOG），
