@@ -65,6 +65,8 @@ content-type: application/json
 | `git-failed` | git 非 0 退出 |
 | `timeout` | 操作超时或被取消 |
 | `ai-unavailable` | 模型缺失 / 模型输出不可用 / 输出被截断 |
+| `ai-truncated` | 模型输出被截断且未写入任何内容 |
+| `locked` | 仓库被另一个 git 进程占用（index.lock） |
 | `conflict` | 还有未解决冲突，拒绝提交 |
 | `nothing-to-commit` | 自动暂存后没有可提交内容 |
 | `no-remote` | 仓库没有配置 remote（sync / push） |
@@ -78,8 +80,8 @@ content-type: application/json
 - 写操作：60s
 - fetch：240s
 - sync/pull/push：420s
-- AI 提交信息：150s
-- AI 冲突解决：360s
+- AI 提交信息：420s
+- AI 冲突解决：600s
 
 ## 3. 数据结构
 
