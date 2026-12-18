@@ -625,14 +625,23 @@ ctx.slots.inject('sidebar.panellist', () =>
 
 ### 5.2 布局
 
-- 所有宽度都使用单列 tab：`提交 | 变更 | 历史 | 分支 | 差异`，默认选中「提交」。
-  提交页不再固定在底部；宽幅也不做左右分栏，避免破坏一体化视觉。
+- 顶栏 tab 只有 `提交 | 变更 | 历史 | 分支`，默认选中「提交」。差异不是独立 tab，
+  而是「变更」或「历史」列表的详情：`selected.origin` 记录它由谁打开，切到另一个
+  一级 tab 不会把旧差异显示过去；切换一级 tab 会清空旧选中，回到列表时不会被旧
+  详情盖住。容器宽度达到 700px 时列表（240–480px）和差异并排，
+  窄于 700px 时差异覆盖在列表上方并提供「返回」；列表保持挂载，返回后滚动位置不丢。
+  文件详情提供上一个 / 下一个文件，commit diff 提供文件目录跳转。
+- 提交页默认是 AI 主导的起始状态：只显示选中文件摘要和「AI 写提交信息」卡片。
+  生成中/生成后不用可编辑文本框冒充预览；生成结果先以带「提交标题」「详细说明」
+  标签的只读预览显示，点「编辑」或「自己写」才出现输入框。`messageEdited` 保存是否
+  手改过；手改内容存在时 `generateMessage()` 先进入 `replacePrompt`，确认后才请求，
+  旧内容保留在 `aiReplaceUndo` 中可撤销。生成过程中输入框禁用，不与异步结果竞态。
 - 顶栏只有仓库名、分支下拉和一个同步主按钮；按钮按 snapshot 显示
-  `Fetch origin` / `Pull origin` / `Push origin` / `Sync` / `Publish branch` /
-  「重新发布分支」。没有配置远端（`repo.hasRemote === false`）时显示「未配置远端」
+  中文结果文案（「获取远端更新 / 拉取远端更新 / 推送本地提交 / 同步远端 /
+  发布当前分支」）及英文 locale 的对应文案。副标题写清后果，例如「将拉取 2、推送 1」，
+  ahead/behind 徽标保留。没有配置远端（`repo.hasRemote === false`）时显示「未配置远端」
   并禁用；上游被删除（`repo.upstreamGone`）时不显示 ahead/behind 徽标，顶栏标出
-  已失效的 upstream。游离 HEAD 下调 `fetch`，其余调 `sync`，由 Host 决定
-  fetch / merge / push。上次 fetch、ahead/behind、upstream 以文本显示。
+  已失效的 upstream。游离 HEAD 下只调 `fetch`，其余由 Host 决定 fetch / merge / push。
 - 合并 / 变基 / cherry-pick / revert 进行中时，面板顶部（所有 tab）显示操作条和
   继续 / 中止按钮，顶栏副标题提示「当前操作还没结束」，提交按钮禁用并显示
   「先继续或中止当前操作」，避免绕过继续流程。
@@ -640,6 +649,11 @@ ctx.slots.inject('sidebar.panellist', () =>
   `commit` 会带 `paths` / `exclude`。列表不提供单独的 stage / unstage 按钮。
 - 轮询：每 8s `snapshot`（`document.hidden` 时跳过）；window focus 和
   visibilitychange 时刷新；写操作后立即刷新。
+- 成功提示 6.5s 后消失；错误提示保留到用户关闭或开始新动作。错误正文完整换行；
+  Git 还有额外输出时，状态区有可展开的 `toastOutput` 详情。仅 `fetch`、`sync`
+  启动和 AI 生成这类可安全重试的动作会暴露「重试」，写入类操作不会自动重放。变更
+  文件行和历史提交行是可聚焦按钮，分支操作在 `:focus-within` 时显现；设置与冲突
+  弹窗支持 Escape 关闭并还原焦点。
 - 同步由 Host 脱离请求运行：点同步或「提交后推送」时客户端只发起任务，随后每 1.5s
   读一次 `snapshot` 直到任务结束（切仓库或 `document.hidden` 时停止这个轮询，Host
   继续跑）；切回该仓库时下一次 snapshot 会补上结果提示。后台任务进行中顶栏同步按钮

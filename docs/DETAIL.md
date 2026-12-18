@@ -20,8 +20,9 @@ button label follows the repository state:
 | Upstream branch deleted | Republish branch |
 | No remote configured | No remote (disabled; add one first) |
 
-When the branch is behind or ahead, the button shows count badges with directional
-arrows: ↓ for remote commits to pull, ↑ for local commits to push.
+The subtitle states the outcome, such as "Pull 2, push 1", and the button keeps
+count badges with directional arrows: ↓ for remote commits to pull, ↑ for local
+commits to push.
 
 A click runs fetch, sets the upstream when needed, fast-forwards or merges, then
 pushes when there is something to push. Working-tree changes are stashed before a
@@ -53,9 +54,14 @@ that are not Git repositories are still listed and marked "Not a Git repository"
 
 ## Commit tab
 
-The panel opens on the Commit tab. Summary and description are separate fields,
-and every change is checked by default. Uncheck a file to keep it in the working
-tree: only the checked paths are staged and committed.
+The panel opens on the Commit tab with a summary like "3 files will be committed
+· all selected · Review / adjust" and an AI message card. The hint is optional,
+the main action is **Write with AI**, and **Write it myself** opens the form.
+The generated message is a read-first preview with persistent "Commit title" and
+"Details" labels; click **Edit** to reveal the inputs. Every change is checked by
+default: uncheck a file to keep it in the working tree. If you edited the message,
+regenerating asks "Replace your current message?" first and keeps a one-step
+**Undo replace**. Only the checked paths are staged and committed.
 
 ![Commit tab](images/commit.png)
 
@@ -75,10 +81,13 @@ the message.
 ## Changes, diff, history, and branches
 
 The Changes tab lists modified, added, and deleted files and opens a word-level
-diff for the selected file. History shows commit parents, author, time, and
-message, with the commit lanes drawn as an SVG graph. Branches lists local and
-remote branches and switches or creates branches. Stash saves and restores work
-in progress.
+diff beside the list. Wide panes show list and diff side by side; narrow panes
+overlay the detail with a back button, preserving scroll position and filters.
+Prev / next file buttons sit in the diff header, and a multi-file commit shows a
+file index above its diff. History shows commit parents, author, time, and
+message, with the commit lanes drawn as an SVG graph; selecting a commit opens
+the detail beside the list. Branches lists local and remote branches and switches
+or creates branches. Stash saves and restores work in progress.
 
 ![Word-level diff](images/diff.png)
 

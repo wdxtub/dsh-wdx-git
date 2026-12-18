@@ -8,13 +8,14 @@ import { runInNewContext } from 'node:vm'
  * and give every RPC a controllable fetch. Only the controller is used here; no
  * component is rendered.
  */
-async function loadController() {
+async function loadController(extraControllable = []) {
   const source = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8')
   let definition = null
   let tabComponent = null
   const pending = {}
+  const pendingReject = {}
   let snapshotPrompt = ''
-  const controllable = new Set(['aiCommit', 'aiResolve', 'commit', 'discard', 'fetch', 'setCommitPrompt', 'switchBranch'])
+  const controllable = new Set(['aiCommit', 'aiResolve', 'commit', 'discard', 'fetch', 'setCommitPrompt', 'switchBranch', ...extraControllable])
 
   function json(data) {
     return { json: async () => ({ ok: true, data }) }
@@ -23,7 +24,10 @@ async function loadController() {
   const fetch = (url, options = {}) => {
     const body = JSON.parse(String(options.body || '{}'))
     if (controllable.has(body.op)) {
-      return new Promise((resolve) => { pending[body.op] = resolve })
+      return new Promise((resolve, reject) => {
+        pending[body.op] = resolve
+        pendingReject[body.op] = reject
+      })
     }
     if (body.op === 'snapshot') {
       return Promise.resolve(json({
@@ -115,6 +119,10 @@ async function loadController() {
     resolve(op, output) {
       assert.ok(pending[op], `${op} RPC was issued`)
       pending[op]({ json: async () => ({ ok: true, data: output }) })
+    },
+    reject(op, error) {
+      assert.ok(pendingReject[op], `${op} RPC was issued`)
+      pendingReject[op](error)
     },
   }
 }
@@ -381,7 +389,11 @@ test('a commit waits for a message that is still generating', async () => {
   seedRepoA(controller)
   controller.setSubject('typed by hand')
 
-  const pending = controller.generateMessage()
+  await controller.generateMessage()
+  assert.equal(controller.store.get().replacePrompt, true, 'a hand-written message is not replaced without confirmation')
+  assert.equal(controller.store.get().aiGenerating, false)
+  const pending = controller.confirmReplaceAndGenerate()
+  assert.equal(controller.store.get().aiGenerating, true)
   await controller.commit()
   assert.equal(controller.store.get().subject, 'typed by hand')
 
@@ -397,6 +409,7 @@ test('typed commit drafts survive switching repositories and sessions', async ()
   controller.setSubject('hand-written subject')
   controller.setBody('hand-written body')
   controller.setAiHint('focus on the parser')
+  assert.equal(controller.store.get().messageEdited, true)
 
   controller.attach('/repo-b', 'session-2')
   assert.equal(controller.store.get().subject, '')
@@ -405,7 +418,171 @@ test('typed commit drafts survive switching repositories and sessions', async ()
   assert.equal(controller.store.get().subject, 'hand-written subject')
   assert.equal(controller.store.get().body, 'hand-written body')
   assert.equal(controller.store.get().aiHint, 'focus on the parser')
+  assert.equal(controller.store.get().messageEdited, true)
 
   controller.attach('/repo-a', 'session-3')
   assert.equal(controller.store.get().subject, '')
+})
+
+test('a hand-edited message is only replaced after confirmation, and can be undone', async () => {
+  const { controller, resolve } = await loadController()
+  seedRepoA(controller)
+  controller.setSubject('my title')
+  controller.setBody('my body')
+
+  await controller.generateMessage()
+  assert.equal(controller.store.get().replacePrompt, true)
+  assert.equal(controller.store.get().subject, 'my title')
+  assert.equal(controller.store.get().body, 'my body')
+
+  controller.cancelReplacePrompt()
+  assert.equal(controller.store.get().replacePrompt, false)
+  assert.equal(controller.store.get().subject, 'my title')
+
+  await controller.generateMessage()
+  const pending = controller.confirmReplaceAndGenerate()
+  assert.equal(controller.store.get().replacePrompt, false)
+  assert.equal(controller.store.get().aiGenerating, true)
+  resolve('aiCommit', { subject: 'ai title', body: 'ai body', model: 'fake/cheap', fallback: false, warning: '' })
+  await pending
+
+  let state = controller.store.get()
+  assert.equal(state.subject, 'ai title')
+  assert.equal(state.body, 'ai body')
+  assert.equal(state.messageEditing, false)
+  assert.equal(state.aiReplaceUndo.subject, 'my title')
+  assert.equal(state.aiReplaceUndo.body, 'my body')
+
+  controller.undoAiReplace()
+  state = controller.store.get()
+  assert.equal(state.subject, 'my title')
+  assert.equal(state.body, 'my body')
+  assert.equal(state.messageEditing, true)
+  assert.equal(state.aiReplaceUndo, null)
+})
+
+test('an untouched generated preview can be regenerated without a replace prompt', async () => {
+  const { controller, resolve } = await loadController()
+  seedRepoA(controller)
+
+  let pending = controller.generateMessage()
+  resolve('aiCommit', { subject: 'first', body: 'first body', model: 'fake/cheap', fallback: false, warning: '' })
+  await pending
+  assert.equal(controller.store.get().messageEdited, false)
+  assert.equal(controller.store.get().messageEditing, false)
+
+  pending = controller.generateMessage()
+  assert.equal(controller.store.get().replacePrompt, false)
+  assert.equal(controller.store.get().aiGenerating, true)
+  resolve('aiCommit', { subject: 'second', body: 'second body', model: 'fake/cheap', fallback: false, warning: '' })
+  await pending
+  assert.equal(controller.store.get().subject, 'second')
+})
+
+test('replacement undo and edit mode survive switching repositories', async () => {
+  const { controller, resolve } = await loadController()
+  seedRepoA(controller)
+  controller.setSubject('my title')
+  controller.setBody('my body')
+
+  await controller.generateMessage()
+  const pending = controller.confirmReplaceAndGenerate()
+  resolve('aiCommit', { subject: 'ai title', body: 'ai body', model: 'fake/cheap', fallback: false, warning: '' })
+  await pending
+
+  controller.attach('/repo-b', 'session-2')
+  controller.attach('/repo-a', 'session-1')
+  let state = controller.store.get()
+  assert.equal(state.subject, 'ai title')
+  assert.equal(state.aiReplaceUndo.subject, 'my title')
+  assert.equal(state.aiReplaceUndo.body, 'my body')
+
+  controller.startEditing()
+  assert.equal(controller.store.get().messageEditing, true)
+  assert.ok(controller.store.get().aiReplaceUndo, 'editing alone does not discard the pending undo')
+  controller.undoAiReplace()
+  state = controller.store.get()
+  assert.equal(state.subject, 'my title')
+  assert.equal(state.body, 'my body')
+  assert.equal(state.messageEditing, true)
+  assert.equal(state.aiReplaceUndo, null)
+})
+
+test('selecting a file keeps the Changes list active and tracks the visible order', async () => {
+  const { controller } = await loadController()
+  seedRepoA(controller)
+  controller.store.set({
+    activeTab: 'changes',
+    snapshot: {
+      repo: { isRepo: true, root: '/repo-a', branch: 'main', hasRemote: true, detached: false },
+      status: {
+        clean: false,
+        staged: [
+          { path: 'a.txt', status: 'M', x: 'M', y: '.' },
+          { path: 'b.txt', status: 'M', x: 'M', y: '.' },
+        ],
+        unstaged: [], untracked: [], conflicted: [],
+      },
+      operation: null,
+    },
+  })
+
+  await controller.selectFile('staged', { path: 'a.txt' })
+  let state = controller.store.get()
+  assert.equal(state.activeTab, 'changes')
+  assert.equal(state.selected.origin, 'changes')
+  assert.equal(state.selected.path, 'a.txt')
+
+  await controller.selectRelativeFile(1)
+  state = controller.store.get()
+  assert.equal(state.activeTab, 'changes')
+  assert.equal(state.selected.path, 'b.txt')
+
+  await controller.selectRelativeFile(-1)
+  assert.equal(controller.store.get().selected.path, 'a.txt')
+
+  controller.setTab('commit')
+  assert.equal(controller.store.get().activeTab, 'commit')
+  assert.equal(controller.store.get().selected, null)
+  controller.setTab('changes')
+  assert.equal(controller.store.get().selected, null, 'returning to a list tab shows the list, never a stale detail overlay')
+
+  controller.clearSelection()
+  assert.equal(controller.store.get().selected, null)
+  assert.equal(controller.store.get().activeTab, 'changes')
+})
+
+test('a failed diff does not surface after leaving its detail', async () => {
+  const { controller, reject } = await loadController(['diff'])
+  seedRepoA(controller)
+  controller.setTab('changes')
+
+  let pending = controller.selectFile('staged', { path: 'a.txt' })
+  controller.setTab('history')
+  assert.equal(controller.store.get().diffLoading, false)
+  reject('diff', new Error('old diff failed'))
+  await pending
+  assert.equal(controller.store.get().error, null)
+  assert.equal(controller.store.get().diffLoading, false)
+
+  controller.setTab('changes')
+  pending = controller.selectFile('staged', { path: 'a.txt' })
+  controller.clearSelection()
+  assert.equal(controller.store.get().diffLoading, false)
+  reject('diff', new Error('closed diff failed'))
+  await pending
+  assert.equal(controller.store.get().error, null)
+  assert.equal(controller.store.get().diffLoading, false)
+})
+
+test('selecting a commit opens its detail inside History, not a separate Diff tab', async () => {
+  const { controller } = await loadController()
+  seedRepoA(controller)
+  controller.setTab('history')
+
+  await controller.selectCommit({ full: 'abcdef1234567890', short: 'abcdef1' })
+  const state = controller.store.get()
+  assert.equal(state.activeTab, 'history')
+  assert.equal(state.selected.kind, 'commit')
+  assert.equal(state.selected.origin, 'history')
 })

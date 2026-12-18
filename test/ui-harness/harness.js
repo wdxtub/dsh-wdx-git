@@ -147,6 +147,13 @@
   function fail(message, code) {
     return { status: 200, ok: true, json: async function () { return { ok: false, error: { code: code || 'git-failed', message: message } } } }
   }
+  function diffAtPath(data, path) {
+    if (!path || data.path === path) return data
+    return Object.assign({}, data, {
+      path: path,
+      files: (data.files || []).map(function (file) { return Object.assign({}, file, { path: path, oldPath: '' }) }),
+    })
+  }
 
   window.fetch = async function (url, options) {
     if (String(url).indexOf('/api/wdx-git') === -1) return new Response('not found', { status: 404 })
@@ -194,8 +201,8 @@
     if (op === 'diff') {
       if (request.mode === 'commit') return ok(fixtures.commitDiff)
       if (request.path === 'docs/PROTOCOL.md') return ok(fixtures.conflictDiff)
-      if (request.mode === 'staged') return ok(fixtures.stagedDiff)
-      return ok(fixtures.worktreeDiff)
+      if (request.mode === 'staged') return ok(diffAtPath(fixtures.stagedDiff, request.path))
+      return ok(diffAtPath(fixtures.worktreeDiff, request.path))
     }
     if (op === 'aiCommit') {
       return ok(fixtures.aiCommit)
